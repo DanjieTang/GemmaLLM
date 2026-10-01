@@ -246,13 +246,16 @@ trainer rejects a corpus built for a longer context than `--max_context_length`.
 `train_mtp.py` accepts the same coding options, and any corpus built by
 `prepare_coding` can be passed to `--coding_dir`. `--coding_dir` rejects
 combinations with Wikipedia, image annotations, or legacy token arrays. The
-collator masks padding, and the existing objective trains on both prompt and
-response tokens. This is full-sequence language-model training, not
-response-only supervised fine-tuning. To initialize from existing weights,
-supply `--init_checkpoint` and matching architecture options. Training still
-uses the existing VLM wrapper, which loads CLIP even for text-only batches. The
-larger context and vocabulary can require substantial memory; batch size 1 is a
-starting point, not a guarantee.
+collator masks padding and, by default, the prompt: targets from BOS through
+the first `### Response\n` are ignored, so the loss (including MTP draft
+losses) covers only the solution and its closing `<eos>`. That is 67% of the
+1,024-token build's target tokens, and reported losses are per response token,
+so they are not comparable with full-sequence runs. Add `--train_on_prompt` to
+train on every token instead, as full-sequence language modeling. To initialize
+from existing weights, supply `--init_checkpoint` and matching architecture
+options. Training still uses the existing VLM wrapper, which loads CLIP even for
+text-only batches. The larger context and vocabulary can require substantial
+memory; batch size 1 is a starting point, not a guarantee.
 
 The text format is `BOS + ### Instruction\n{prompt}\n\n### Response\n{solution} + EOS`.
 For generation, encode BOS and that prefix through `### Response\n` without EOS.

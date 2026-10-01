@@ -617,7 +617,8 @@ def main() -> None:
         "max_source_rows": args.max_source_rows, "batch_size": args.batch_size,
         "val_fraction": args.val_fraction, "seed": args.seed,
         "text_format": "BOS + ### Instruction\\n{instruction}\\n\\n### Response\\n{response} + EOS",
-        "loss": "all non-padding next tokens, including instruction tokens",
+        "loss": "response and EOS tokens; trainers ignore prompt targets through "
+                "### Response unless --train_on_prompt",
         "split_policy": "SHA256 of seed and original StarCoder2 seed_sha1; other sources "
                         "use source name and whitespace-normalized instruction SHA256",
         "deduplication": "global whitespace-normalized instruction or exact response",

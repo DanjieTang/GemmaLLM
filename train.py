@@ -15,8 +15,8 @@ from transformers import AutoTokenizer
 
 from generate import generate
 from lazy_dataloader import (
-    AnnotationDataset, CodingDataset, WikipediaDataset, prepare_annotation_dataset,
-    prepare_coding_dataset, prepare_dataset,
+    RESPONSE_MARKER, AnnotationDataset, CodingDataset, WikipediaDataset,
+    prepare_annotation_dataset, prepare_coding_dataset, prepare_dataset,
     prepare_mixed_dataset, prepare_wikipedia_dataset,
 )
 from model import VLM
@@ -36,6 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coding_dir", type=Path, default=None,
                         help="Prepared coding-only corpus; excludes other data sources.")
+    parser.add_argument("--train_on_prompt", type=parse_bool, nargs="?", const=True,
+                        default=False, help="With --coding_dir, also train on prompt tokens "
+                                            "through '### Response' instead of only the "
+                                            "response and EOS; accepts true/false.")
     parser.add_argument("--data_root", type=str, default=None,
                         help="Parent of paired dataset folders (default: data).")
     parser.add_argument("--wikipedia_dir", type=Path, default=None,
@@ -138,6 +142,8 @@ def validate_args(args: argparse.Namespace, parser: argparse.ArgumentParser):
     if coding and (legacy or wikipedia or args.data_root is not None
                    or args.train_image_paths or args.val_image_paths):
         parser.error("--coding_dir cannot be combined with other data sources.")
+    if args.train_on_prompt and not coding:
+        parser.error("--train_on_prompt requires --coding_dir.")
     if wikipedia and (legacy or args.train_image_paths or args.val_image_paths):
         parser.error("--wikipedia_dir cannot be combined with legacy token/image arrays.")
     if args.wikipedia_languages != ["all"]:
@@ -224,9 +230,6 @@ def repeat_forever(make_iterator: Callable[[], Iterator]) -> Iterator:
             yield item
         if empty:
             return
-
-
-RESPONSE_MARKER = "### Response\n"
 
 
 def split_text_prompt(token_ids: torch.Tensor, tokenizer,
@@ -407,6 +410,7 @@ def main():
             model.vocabulary_size, tokenizer, num_workers=args.num_workers,
             max_samples=args.max_samples,
             pad_to_max_length=args.pad_to_max_length,
+            train_on_prompt=args.train_on_prompt,
         )
     elif args.wikipedia_dir is not None and args.data_root:
         train_loader, val_loader = prepare_mixed_dataset(

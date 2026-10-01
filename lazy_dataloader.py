@@ -14,6 +14,10 @@ from data_preprocessing.tokenize_annotations import (
 )
 
 
+# Ends each coding prompt, as written by data_preprocessing.prepare_coding.format_task.
+RESPONSE_MARKER = "### Response\n"
+
+
 class CodingDataset(Dataset):
     """Memory-map complete coding tasks, with no truncation or image inputs."""
 
@@ -81,13 +85,17 @@ def prepare_coding_dataset(
     directory: str | Path, batch_size: int, max_context_length: int,
     vocabulary_size: int, tokenizer, num_workers: int = 0,
     max_samples: int | None = None, pad_to_max_length: bool = False,
+    train_on_prompt: bool = False,
 ) -> tuple[DataLoader, DataLoader]:
+    """Load both splits; unless train_on_prompt, only responses and EOS are targets."""
     datasets = [CodingDataset(directory, split, max_context_length, vocabulary_size,
                               tokenizer, max_samples) for split in ("train", "val")]
+    marker = None if train_on_prompt else torch.tensor(
+        tokenizer.encode(RESPONSE_MARKER, add_special_tokens=False))
     kwargs = dict(batch_size=batch_size, num_workers=num_workers,
                   collate_fn=partial(collate_annotations, pad_token_id=tokenizer.pad_token_id,
                                      pad_to_length=max_context_length if pad_to_max_length
-                                     else None))
+                                     else None, response_marker=marker))
     return (DataLoader(datasets[0], sampler=GlobalShuffleSampler(datasets[0]), **kwargs),
             DataLoader(datasets[1], shuffle=False, **kwargs))
 
@@ -156,12 +164,23 @@ class AnnotationDataset(Dataset):
         return torch.from_numpy(ids), image_path
 
 
+def prompt_length(tokens: torch.Tensor, marker: torch.Tensor) -> int:
+    """Count tokens through the first occurrence of marker, which ends the prompt."""
+    if len(tokens) >= len(marker):
+        matches = (tokens.unfold(0, len(marker), 1) == marker).all(1).nonzero()
+        if len(matches):
+            return int(matches[0]) + len(marker)
+    raise ValueError("Coding task lacks the response marker that ends its prompt.")
+
+
 def collate_annotations(batch, pad_token_id: int,
-                        pad_to_length: int | None = None) -> dict:
+                        pad_to_length: int | None = None,
+                        response_marker: torch.Tensor | None = None) -> dict:
     """Right-pad shifted inputs and use -100 only for ignored target positions.
 
     Pads to the longest sample, or to pad_to_length when given, so tensors
-    have shape [batch, pad_to_length].
+    have shape [batch, pad_to_length]. With response_marker, targets through
+    its first occurrence (the prompt) are ignored as well.
     """
     lengths = torch.tensor([len(tokens) - 1 for tokens, _ in batch])
     width = int(lengths.max())
@@ -177,6 +196,9 @@ def collate_annotations(batch, pad_token_id: int,
         length = len(tokens) - 1
         inputs[row, :length] = tokens[:-1]
         labels[row, :length] = tokens[1:]
+        if response_marker is not None:
+            # labels[i] predicts tokens[i + 1], so a P-token prompt has P - 1 targets.
+            labels[row, :prompt_length(tokens, response_marker) - 1] = -100
     return {"input_ids": inputs, "labels": labels, "attention_mask": mask,
             "image_paths": [image for _, image in batch]}
 

@@ -262,6 +262,7 @@ def main():
             base_model.vocabulary_size, tokenizer, num_workers=args.num_workers,
             max_samples=args.max_samples,
             pad_to_max_length=args.pad_to_max_length,
+            train_on_prompt=args.train_on_prompt,
         )
     elif args.wikipedia_dir is not None and args.data_root:
         train_loader, val_loader = prepare_mixed_dataset(

@@ -21,9 +21,11 @@ def test_windows_preserve_every_prediction_pair_once(length):
 
 
 def make_tokenizer(path):
+    # The last three words give coding prompts a distinct "### Response" marker.
     vocab = {token: index for index, token in enumerate(
         ["[PAD]", "[BOS]", "[EOS]", "[UNK]", "Title", "hello", "world",
-         "中文", "日本語", "русский", "español", "français", "Deutsch"])}
+         "中文", "日本語", "русский", "español", "français", "Deutsch",
+         "###", "Instruction", "Response"])}
     backend = Tokenizer(models.WordLevel(vocab, unk_token="[UNK]"))
     backend.pre_tokenizer = pre_tokenizers.Whitespace()
     tokenizer = PreTrainedTokenizerFast(
